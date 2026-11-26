@@ -103,6 +103,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
   const [authInitialized, setAuthInitialized] = useState<boolean>(false);
 
+  // Flags to avoid pushing stale initial state back to Supabase during hydration
+  const isInitialSyncDone = React.useRef<boolean>(false);
+  const isRemoteUpdateInProgress = React.useRef<boolean>(false);
+
   // Restore session from localStorage once mounted
   useEffect(() => {
     const saved = localStorage.getItem('ambrosia_current_user');
@@ -121,7 +125,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem('ambrosia_team_users', JSON.stringify(users));
-    if (isSupabaseConfigured && supabase) {
+    // Only push to Supabase if initial sync has occurred and this is a user-initiated change
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
       supabase.from('system_settings').upsert({
         key: 'ambrosia_team_users',
         value: users,
@@ -322,7 +327,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem('ambrosia_orders_v3', JSON.stringify(orders));
-    if (isSupabaseConfigured && supabase) {
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
       supabase.from('system_settings').upsert({
         key: 'ambrosia_orders_v3',
         value: orders,
@@ -333,7 +338,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem('ambrosia_logs_v3', JSON.stringify(logs));
-    if (isSupabaseConfigured && supabase) {
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
       supabase.from('system_settings').upsert({
         key: 'ambrosia_logs_v3',
         value: logs,
@@ -344,7 +349,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem('ambrosia_admin_settings', JSON.stringify(settingsConfig));
-    if (isSupabaseConfigured && supabase) {
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
       supabase.from('system_settings').upsert({
         key: 'ambrosia_admin_settings',
         value: settingsConfig,
@@ -355,7 +360,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem('ambrosia_kitchens', JSON.stringify(kitchens));
-    if (isSupabaseConfigured && supabase) {
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
       supabase.from('system_settings').upsert({
         key: 'ambrosia_kitchens',
         value: kitchens,
@@ -366,7 +371,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     localStorage.setItem('ambrosia_pickup_locations', JSON.stringify(pickupLocations));
-    if (isSupabaseConfigured && supabase) {
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
       supabase.from('system_settings').upsert({
         key: 'ambrosia_pickup_locations',
         value: pickupLocations,
@@ -378,7 +383,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (Object.keys(dailyRosters).length > 0) {
       localStorage.setItem('ambrosia_daily_rosters', JSON.stringify(dailyRosters));
-      if (isSupabaseConfigured && supabase) {
+      if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
         supabase.from('system_settings').upsert({
           key: 'ambrosia_daily_rosters',
           value: dailyRosters,
@@ -395,7 +400,11 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
     // 1. Initial fetch from Supabase
     client.from('system_settings').select('*').then(({ data, error }) => {
-      if (error || !data) return;
+      if (error || !data) {
+        isInitialSyncDone.current = true;
+        return;
+      }
+      isRemoteUpdateInProgress.current = true;
       data.forEach(item => {
         if (item.key === 'ambrosia_orders_v3' && Array.isArray(item.value)) {
           setOrders(item.value);
@@ -413,6 +422,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           setUsers(item.value);
         }
       });
+      setTimeout(() => {
+        isRemoteUpdateInProgress.current = false;
+        isInitialSyncDone.current = true;
+      }, 50);
     });
 
     // 2. Realtime listener across all devices / drivers / kitchens
@@ -428,6 +441,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         payload => {
           if (payload.new && (payload.new as any).key) {
             const { key, value } = payload.new as any;
+            isRemoteUpdateInProgress.current = true;
             if (key === 'ambrosia_orders_v3' && Array.isArray(value)) {
               setOrders(value);
             } else if (key === 'ambrosia_logs_v3' && Array.isArray(value)) {
@@ -443,6 +457,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             } else if (key === 'ambrosia_team_users' && Array.isArray(value) && value.length > 0) {
               setUsers(value);
             }
+            setTimeout(() => {
+              isRemoteUpdateInProgress.current = false;
+            }, 50);
           }
         }
       )
