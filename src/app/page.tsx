@@ -11,6 +11,7 @@ import { OutletPickupView } from '@/components/OutletPickupView';
 import { AdminCloseoutView } from '@/components/AdminCloseoutView';
 import { DeliveryCalendarPricingView } from '@/components/DeliveryCalendarPricingView';
 import { AdminSettingsView } from '@/components/AdminSettingsView';
+import { ReportsManagementView } from '@/components/ReportsManagementView';
 import { AuditLogModal } from '@/components/AuditLogModal';
 import { LoginModal } from '@/components/LoginModal';
 import { Lock, ArrowRight } from 'lucide-react';
@@ -100,6 +101,7 @@ function MainAppContent() {
         {activeTab === 'delivery' && <DeliveryDriverView />}
         {activeTab === 'outlet' && <OutletPickupView />}
         {activeTab === 'admin' && <AdminCloseoutView />}
+        {activeTab === 'reports' && <ReportsManagementView />}
         {activeTab === 'settings' && <AdminSettingsView />}
       </main>
 

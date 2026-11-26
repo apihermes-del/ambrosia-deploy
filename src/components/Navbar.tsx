@@ -16,7 +16,8 @@ import {
   Sparkles,
   LogIn,
   LogOut,
-  UserCheck
+  UserCheck,
+  BarChart3
 } from 'lucide-react';
 import { LoginModal } from '@/components/LoginModal';
 
@@ -39,6 +40,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activeTab, setActiveTab, setShow
     { id: 'delivery', label: 'Driver App View', icon: Truck, allowedRoles: ['super_admin', 'delivery', 'delivery_lead', 'customer_care'] },
     { id: 'outlet', label: 'Outlet Pickups', icon: Store, allowedRoles: ['super_admin', 'customer_care', 'cake_setting', 'outlet'] },
     { id: 'admin', label: 'Day Close & Settlements', icon: ShieldCheck, allowedRoles: ['super_admin', 'customer_care', 'delivery_lead', 'delivery'] },
+    { id: 'reports', label: 'Reports & Analytics', icon: BarChart3, allowedRoles: ['super_admin', 'customer_care'] },
     { id: 'settings', label: 'Settings', icon: Sliders, allowedRoles: ['super_admin'] },
   ];
 

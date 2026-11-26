@@ -559,11 +559,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const updateOrderStatus = (orderId: string, status: OrderStatus, additionalData?: Partial<Order>, actionNote?: string) => {
     setOrders(prev => prev.map(order => {
       if (order.id !== orderId) return order;
+      const now = new Date().toISOString();
       return {
         ...order,
         status,
+        ready_at: status === 'ready_for_pickup' ? (order.ready_at || now) : order.ready_at,
+        delivered_at: ['delivered', 'collected'].includes(status) ? (order.delivered_at || now) : order.delivered_at,
         ...(additionalData || {}),
-        updated_at: new Date().toISOString(),
+        updated_at: now,
       };
     }));
     addLog(orderId, `Status changed to ${status.toUpperCase().replace(/_/g, ' ')}`, actionNote);
@@ -580,14 +583,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           status,
           ...(kitchenId ? { kitchen_id: kitchenId } : {}),
           ...(photoUrl ? { photo_url: photoUrl } : {}),
-          ready_at: status === 'ready' ? new Date().toISOString() : itm.ready_at,
+          ready_at: status === 'ready' ? (itm.ready_at || new Date().toISOString()) : itm.ready_at,
         };
       });
+
+      const allItemsReady = updatedItems.every(i => i.status === 'ready');
+      const now = new Date().toISOString();
 
       return {
         ...order,
         items: updatedItems,
-        updated_at: new Date().toISOString(),
+        ready_at: allItemsReady ? (order.ready_at || now) : order.ready_at,
+        status: allItemsReady && order.status === 'preparing' ? 'ready_for_pickup' : order.status,
+        updated_at: now,
       };
     }));
     addLog(orderId, `Item status updated to ${status}`, `Item ID: ${itemId}`);
@@ -666,14 +674,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       const finalPending = order.payment_status === 'credit' 
         ? order.pending_amount 
         : Math.max(0, order.pending_amount - paymentCollected);
+      const now = new Date().toISOString();
       return {
         ...order,
         status: 'delivered',
+        delivered_at: order.delivered_at || now,
         delivery_payment_collected: paymentCollected,
         delivery_payment_mode: paymentMode,
         pending_amount: finalPending,
         payment_status: finalPending <= 0 ? 'paid' : order.payment_status,
-        updated_at: new Date().toISOString(),
+        updated_at: now,
       };
     }));
     addLog(orderId, 'Delivered to Customer', `Collected: ₹${paymentCollected} via ${paymentMode.toUpperCase()}`);
@@ -682,12 +692,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const markCollected = (orderId: string) => {
     setOrders(prev => prev.map(order => {
       if (order.id !== orderId) return order;
+      const now = new Date().toISOString();
       return {
         ...order,
         status: 'collected',
+        delivered_at: order.delivered_at || now,
         pending_amount: order.payment_status === 'credit' ? order.pending_amount : 0,
         payment_status: order.payment_status === 'credit' ? 'credit' : 'paid',
-        updated_at: new Date().toISOString(),
+        updated_at: now,
       };
     }));
     addLog(orderId, 'Outlet Order Collected', 'Customer handed over cake at outlet counter');

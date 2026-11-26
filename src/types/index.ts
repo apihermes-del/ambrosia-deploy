@@ -133,6 +133,8 @@ export interface Order {
   driver_day_closed?: boolean;
   driver_day_closed_at?: string;
   admin_day_reconciled?: boolean;
+  delivered_at?: string;
+  ready_at?: string;
   
   created_at: string;
   updated_at: string;
