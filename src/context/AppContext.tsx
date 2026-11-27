@@ -107,6 +107,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Flags to avoid pushing stale initial state back to Supabase during hydration
   const isInitialSyncDone = React.useRef<boolean>(false);
   const isRemoteUpdateInProgress = React.useRef<boolean>(false);
+  const remoteTimerRef = React.useRef<NodeJS.Timeout | null>(null);
 
   // Restore session from localStorage once mounted
   useEffect(() => {
@@ -443,6 +444,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           if (payload.new && (payload.new as any).key) {
             const { key, value } = payload.new as any;
             isRemoteUpdateInProgress.current = true;
+            if (remoteTimerRef.current) clearTimeout(remoteTimerRef.current);
+
             if (key === 'ambrosia_orders_v3' && Array.isArray(value)) {
               setOrders(value);
             } else if (key === 'ambrosia_logs_v3' && Array.isArray(value)) {
@@ -458,15 +461,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
             } else if (key === 'ambrosia_team_users' && Array.isArray(value) && value.length > 0) {
               setUsers(value);
             }
-            setTimeout(() => {
+
+            // Keep the remote guard active for 300ms across all microtasks so React rendering doesn't trigger echo writes
+            remoteTimerRef.current = setTimeout(() => {
               isRemoteUpdateInProgress.current = false;
-            }, 50);
+            }, 300);
           }
         }
       )
       .subscribe();
 
     return () => {
+      if (remoteTimerRef.current) clearTimeout(remoteTimerRef.current);
       client.removeChannel(channel);
     };
   }, []);
