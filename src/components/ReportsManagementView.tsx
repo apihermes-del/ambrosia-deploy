@@ -107,6 +107,18 @@ export const ReportsManagementView: React.FC = () => {
     return null;
   };
 
+  // Helper to calculate required kitchen ready deadline (must be ready at least 2 hours before the start of the delivery slot)
+  const getKitchenTargetTime = (deliveryDate: string, timeSlot: string, targetDeliveryTimeStr?: string): Date => {
+    const slotStart = getSlotStartTime(deliveryDate, timeSlot);
+    if (slotStart) {
+      // 2 hours before slot start time
+      return new Date(slotStart.getTime() - 2 * 60 * 60 * 1000);
+    }
+    // Fallback if slot parsing fails: 2 hours before target_delivery_time
+    const target = targetDeliveryTimeStr ? new Date(targetDeliveryTimeStr) : new Date(deliveryDate);
+    return new Date(target.getTime() - 2 * 60 * 60 * 1000);
+  };
+
   // REPORT 1: Expected Window vs Actual Delivered
   const deliveryAccuracyData = useMemo(() => {
     return completedDeliveries.map(order => {
@@ -149,7 +161,10 @@ export const ReportsManagementView: React.FC = () => {
   const kitchenPrepData = useMemo(() => {
     const ordersWithPrep = dateFilteredOrders.filter(o => o.status !== 'cancelled');
     return ordersWithPrep.map(order => {
-      const targetTime = new Date(order.target_delivery_time);
+      // Promptness rule: Cake must be ready at least 2 hours before the start of the delivery slot
+      const kitchenTargetDeadline = getKitchenTargetTime(order.delivery_date, order.delivery_time_slot, order.target_delivery_time);
+      const slotStartTime = getSlotStartTime(order.delivery_date, order.delivery_time_slot);
+
       const readyTime = order.ready_at 
         ? new Date(order.ready_at) 
         : (['ready_for_pickup', 'out_for_delivery', 'delivered', 'collected'].includes(order.status) ? new Date(order.updated_at) : null);
@@ -159,10 +174,9 @@ export const ReportsManagementView: React.FC = () => {
       let isReadyOnTime = true;
 
       if (readyTime) {
-        // Kitchen should have cake ready at least 30 mins before target delivery for dispatch
-        const kitchenTargetTime = new Date(targetTime.getTime() - 30 * 60 * 1000);
-        diffMinutes = Math.round((readyTime.getTime() - kitchenTargetTime.getTime()) / (1000 * 60));
-        isReadyOnTime = diffMinutes <= 15;
+        // Difference relative to 2-hour buffer deadline: positive means ready after the 2hr deadline
+        diffMinutes = Math.round((readyTime.getTime() - kitchenTargetDeadline.getTime()) / (1000 * 60));
+        isReadyOnTime = diffMinutes <= 0; // Must be prepared by or before the 2hr prior deadline
       }
 
       return {
@@ -173,7 +187,8 @@ export const ReportsManagementView: React.FC = () => {
         itemsSummary: order.items.map(i => `${i.item_name} (${i.size_or_weight})`).join(', '),
         date: order.delivery_date,
         slot: order.delivery_time_slot,
-        targetStr: targetTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
+        slotStartStr: slotStartTime ? slotStartTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : '',
+        kitchenTargetStr: kitchenTargetDeadline.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }),
         readyStr: readyTime ? readyTime.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true }) : 'Still In Kitchen',
         isPrepared,
         isReadyOnTime,
@@ -181,8 +196,8 @@ export const ReportsManagementView: React.FC = () => {
         statusText: !isPrepared 
           ? 'Preparing...' 
           : isReadyOnTime 
-          ? (diffMinutes < -30 ? 'Ready Early' : 'Ready On-Time') 
-          : `Delayed ${diffMinutes}m`
+          ? (diffMinutes < -60 ? 'Ready Well Ahead' : 'Prompt (≥2h prior)') 
+          : `Delayed ${diffMinutes}m past 2h buffer`
       };
     });
   }, [dateFilteredOrders]);
@@ -353,11 +368,11 @@ export const ReportsManagementView: React.FC = () => {
       'Order Type',
       'Delivery Date',
       'Delivery Time Slot',
-      'Target Dispatch Time',
+      'Required Ready Deadline (2h prior)',
       'Actual Kitchen Ready Time',
-      'Prepared On Time?',
-      'Delay (Minutes)',
-      'Status',
+      'Promptly Prepared (>=2h buffer)?',
+      'Variance (Minutes)',
+      'Promptness Status',
       'Products'
     ];
     const rows = kitchenPrepData.map(p => [
@@ -366,7 +381,7 @@ export const ReportsManagementView: React.FC = () => {
       p.type,
       p.date,
       p.slot,
-      p.targetStr,
+      p.kitchenTargetStr,
       p.readyStr,
       p.isReadyOnTime ? 'YES' : 'NO',
       p.diffMinutes,
@@ -765,11 +780,11 @@ export const ReportsManagementView: React.FC = () => {
                     Kitchen Preparation Punctuality
                   </h3>
                   <p className="text-[11px] text-[#86868B]">
-                    Cakes ready with 30m buffer for rider dispatch
+                    Promptness standard: Cake ready at least 2 hours before delivery slot start
                   </p>
                 </div>
                 <span className="text-xs font-mono font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md">
-                  {onTimePrepPercentage}% Ready On-Time
+                  {onTimePrepPercentage}% Prompt (≥2h buffer)
                 </span>
               </div>
 
@@ -777,7 +792,7 @@ export const ReportsManagementView: React.FC = () => {
               <div className="space-y-3 pt-1">
                 <div>
                   <div className="flex justify-between text-xs font-semibold text-[#1D1D1F] mb-1">
-                    <span>Prepared On-Time / Buffer Met</span>
+                    <span>Prompt (Ready ≥2h before slot)</span>
                     <span>{kitchenPrepData.filter(p => p.isReadyOnTime).length} orders ({onTimePrepPercentage}%)</span>
                   </div>
                   <div className="w-full h-3 bg-[#E8E8ED] rounded-full overflow-hidden">
@@ -790,7 +805,7 @@ export const ReportsManagementView: React.FC = () => {
 
                 <div>
                   <div className="flex justify-between text-xs font-semibold text-[#1D1D1F] mb-1">
-                    <span>Kitchen Delayed</span>
+                    <span>Delayed past 2h threshold</span>
                     <span>{kitchenPrepData.filter(p => !p.isReadyOnTime).length} orders ({100 - onTimePrepPercentage}%)</span>
                   </div>
                   <div className="w-full h-3 bg-[#E8E8ED] rounded-full overflow-hidden">
@@ -959,14 +974,14 @@ export const ReportsManagementView: React.FC = () => {
             <div>
               <h3 className="text-sm font-bold text-[#1D1D1F] flex items-center gap-2">
                 <Cake className="w-4 h-4 text-amber-600" />
-                Target Delivery Time vs. Kitchen Ready Time
+                Target Delivery Slot vs. Kitchen Ready Time
               </h3>
               <p className="text-[11px] text-[#86868B] mt-0.5">
-                Tracks whether the bakery cake chef had items finished and chilled in time for customer dispatch.
+                Standard: Cake must be prepared and ready in the chiller at least 2 hours before the start of the delivery slot.
               </p>
             </div>
             <span className="text-xs bg-emerald-50 text-emerald-700 font-bold px-3 py-1 rounded-full border border-emerald-200">
-              {onTimePrepPercentage}% Kitchen Punctuality
+              {onTimePrepPercentage}% Met 2-Hour Buffer Standard
             </span>
           </div>
 
@@ -978,9 +993,9 @@ export const ReportsManagementView: React.FC = () => {
                   <th className="py-3 px-3">Customer & Products</th>
                   <th className="py-3 px-3">Type</th>
                   <th className="py-3 px-3">Delivery Date & Slot</th>
-                  <th className="py-3 px-3">Target Dispatch Time</th>
+                  <th className="py-3 px-3">Required Ready Deadline (2h prior)</th>
                   <th className="py-3 px-3">Actual Ready Time</th>
-                  <th className="py-3 px-3">Kitchen Status</th>
+                  <th className="py-3 px-3">Kitchen Promptness Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-black/[0.04]">
@@ -1012,7 +1027,7 @@ export const ReportsManagementView: React.FC = () => {
                         <div className="text-[10px] font-semibold text-[#6E6E73]">{p.slot}</div>
                       </td>
                       <td className="py-3 px-3 font-mono font-semibold text-[#1D1D1F]">
-                        {p.targetStr}
+                        {p.kitchenTargetStr}
                       </td>
                       <td className="py-3 px-3 font-mono font-semibold text-[#424245]">
                         {p.readyStr}
