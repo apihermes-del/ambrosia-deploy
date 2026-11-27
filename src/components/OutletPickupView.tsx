@@ -2,12 +2,17 @@
 
 import React, { useState } from 'react';
 import { useApp } from '@/context/AppContext';
-import { Store, CheckCircle2, Search, MapPin, IndianRupee, Sparkles, User } from 'lucide-react';
+import { Store, CheckCircle2, Search, MapPin, IndianRupee, Sparkles, User, Clock, Calendar } from 'lucide-react';
 import confetti from 'canvas-confetti';
 
 export const OutletPickupView: React.FC = () => {
   const { orders, pickupLocations, markCollected, currentUser } = useApp();
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Modal state for marking collection with custom backstamp time
+  const [collectionModalOrder, setCollectionModalOrder] = useState<any | null>(null);
+  const [customCollectionTime, setCustomCollectionTime] = useState<string>(''); // "HH:MM" format
+  const [timeError, setTimeError] = useState<string | null>(null);
 
   // Outlet pickup orders
   const outletOrders = orders.filter(o => o.order_type === 'outlet_pickup');
@@ -27,7 +32,53 @@ export const OutletPickupView: React.FC = () => {
   const preparingOrders = filteredOrders.filter(o => ['new', 'preparing'].includes(o.status));
   const collectedOrders = filteredOrders.filter(o => o.status === 'collected');
 
-  const handleHandover = (orderId: string) => {
+  const openCollectionModal = (order: any) => {
+    // Default to current time formatted in HH:MM (24-hour)
+    const now = new Date();
+    const currentHHMM = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+    setCollectionModalOrder(order);
+    setCustomCollectionTime(currentHHMM);
+    setTimeError(null);
+  };
+
+  const handleConfirmCollection = () => {
+    if (!collectionModalOrder) return;
+    
+    const now = new Date();
+    const [inputHours, inputMinutes] = customCollectionTime.split(':').map(Number);
+
+    if (isNaN(inputHours) || isNaN(inputMinutes) || inputHours < 0 || inputHours > 23 || inputMinutes < 0 || inputMinutes > 59) {
+      setTimeError('Please enter a valid time (e.g. 14:30).');
+      return;
+    }
+
+    // Build full timestamp on the SAME order delivery date (no different date allowed)
+    const effectiveDateStr = collectionModalOrder.delivery_date || now.toISOString().split('T')[0];
+    const targetTimestamp = new Date(`${effectiveDateStr}T00:00:00`);
+    targetTimestamp.setHours(inputHours, inputMinutes, 0, 0);
+
+    // Disallow future time: targetTimestamp cannot exceed current time if on today
+    const todayStr = now.toISOString().split('T')[0];
+    if (effectiveDateStr === todayStr && targetTimestamp.getTime() > now.getTime()) {
+      setTimeError('Future time is not allowed. Time must be current or earlier today.');
+      return;
+    }
+
+    markCollected(collectionModalOrder.id, targetTimestamp.toISOString());
+    setCollectionModalOrder(null);
+
+    try {
+      confetti({
+        particleCount: 50,
+        spread: 60,
+        origin: { y: 0.7 },
+      });
+    } catch (e) {
+      console.log(e);
+    }
+  };
+
+  const handleQuickCurrentCollection = (orderId: string) => {
     markCollected(orderId);
     try {
       confetti({
@@ -147,14 +198,23 @@ export const OutletPickupView: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* 1-Tap Handover Button */}
-                    <div className="mt-5 pt-3 border-t border-gray-100">
+                    {/* Handover Actions: 1-Tap Handover OR Set Collection Time */}
+                    <div className="mt-5 pt-3 border-t border-gray-100 flex items-center gap-2">
                       <button
-                        onClick={() => handleHandover(order.id)}
-                        className="w-full py-3 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-md text-xs flex items-center justify-center gap-2 transition-all"
+                        onClick={() => handleQuickCurrentCollection(order.id)}
+                        className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white font-bold rounded-xl shadow-xs text-xs flex items-center justify-center gap-1.5 transition-all"
                       >
-                        <CheckCircle2 className="w-4 h-4" />
-                        Order Collected / Handed Over
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        <span>Collected Now</span>
+                      </button>
+
+                      <button
+                        onClick={() => openCollectionModal(order)}
+                        className="px-3 py-2.5 bg-purple-50 hover:bg-purple-100 text-purple-800 border border-purple-200 font-bold rounded-xl text-xs flex items-center gap-1.5 transition-all"
+                        title="Set custom pickup time (backstamp to earlier today)"
+                      >
+                        <Clock className="w-3.5 h-3.5 text-purple-600" />
+                        <span>Set Time</span>
                       </button>
                     </div>
 
@@ -212,6 +272,89 @@ export const OutletPickupView: React.FC = () => {
         )}
 
       </div>
+
+      {/* Set Collection Time Modal */}
+      {collectionModalOrder && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-black/[0.08] shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-black/[0.06] pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#1D1D1F] flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-purple-600" />
+                  <span>Set Time of Collection</span>
+                </h3>
+                <p className="text-[11px] text-[#86868B] mt-0.5">
+                  Order: <strong className="font-mono text-[#1D1D1F]">{collectionModalOrder.tally_so_number}</strong> ({collectionModalOrder.customer_name})
+                </p>
+              </div>
+              <button
+                onClick={() => setCollectionModalOrder(null)}
+                className="w-7 h-7 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-stone-500 flex items-center justify-center text-xs"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div className="p-3 rounded-2xl bg-purple-50/70 border border-purple-200 text-xs text-purple-950 space-y-1">
+                <div className="flex items-center justify-between font-semibold">
+                  <span>Pickup Date:</span>
+                  <span className="font-mono">{collectionModalOrder.delivery_date}</span>
+                </div>
+                <div className="flex items-center justify-between text-[11px] text-purple-800">
+                  <span>Scheduled Slot:</span>
+                  <span>{collectionModalOrder.delivery_time_slot}</span>
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[#1D1D1F] block mb-1">
+                  Exact Collection Time (Earlier Today)
+                </label>
+                <div className="relative">
+                  <input
+                    type="time"
+                    value={customCollectionTime}
+                    onChange={e => {
+                      setCustomCollectionTime(e.target.value);
+                      setTimeError(null);
+                    }}
+                    className="w-full px-3 py-2.5 bg-[#F5F5F7] border border-black/[0.08] rounded-xl text-sm font-mono font-bold text-[#1D1D1F] outline-none focus:ring-2 focus:ring-purple-600"
+                  />
+                </div>
+                <p className="text-[10px] text-[#86868B] mt-1">
+                  Backstamp to the actual time the customer picked up their cake today. Future times are blocked.
+                </p>
+              </div>
+
+              {timeError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-medium">
+                  {timeError}
+                </div>
+              )}
+            </div>
+
+            <div className="pt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setCollectionModalOrder(null)}
+                className="flex-1 py-2.5 bg-[#F5F5F7] hover:bg-[#E8E8ED] text-xs font-semibold text-[#1D1D1F] rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCollection}
+                className="flex-1 py-2.5 bg-purple-600 hover:bg-purple-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors flex items-center justify-center gap-1.5"
+              >
+                <CheckCircle2 className="w-3.5 h-3.5" />
+                <span>Save Handover</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };

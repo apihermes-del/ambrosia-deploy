@@ -10,7 +10,11 @@ import {
   UserCheck, 
   Store, 
   Truck,
-  ArrowRight
+  ArrowRight,
+  AlertTriangle,
+  Calendar,
+  Clock,
+  ChevronRight
 } from 'lucide-react';
 
 export const AdminCloseoutView: React.FC = () => {
@@ -20,12 +24,21 @@ export const AdminCloseoutView: React.FC = () => {
     updateTallySINumber, 
     closeDriverDay, 
     closeAdminDayReconciliation, 
+    rescheduleOrderDate,
     currentUser 
   } = useApp();
 
   const [activeSubTab, setActiveSubTab] = useState<'driver_closeout' | 'outlet_cashier' | 'tally_si'>('driver_closeout');
   const [editingOrderId, setEditingOrderId] = useState<string | null>(null);
   const [siInput, setSiInput] = useState('');
+
+  // Reschedule Modal State
+  const [rescheduleOrder, setRescheduleOrder] = useState<any | null>(null);
+  const [newDateInput, setNewDateInput] = useState<string>('');
+  const [newSlotInput, setNewSlotInput] = useState<string>('11:00 - 13:00');
+
+  // Confirmation to force close day even with pending orders
+  const [showForceCloseWarning, setShowForceCloseWarning] = useState(false);
 
   // Drivers and Delivery Leads who do delivery trips
   const deliveryBoys = users.filter(u => u.role === 'delivery' || u.role === 'delivery_lead');
@@ -76,6 +89,36 @@ export const AdminCloseoutView: React.FC = () => {
     .reduce((sum, o) => sum + (o.delivery_payment_collected || 0), 0);
 
   const grandTotalBusiness = totalAdvanceCollected + totalOnFieldCash + totalOnFieldUpi + totalOnFieldCard;
+
+  // Unfinished / Pending Orders that were due on or before today
+  const todayStr = new Date().toISOString().split('T')[0];
+  const pendingUndeliveredOrders = orders.filter(
+    o => o.delivery_date <= todayStr && 
+         !['delivered', 'collected', 'cancelled'].includes(o.status)
+  );
+
+  const handleOpenReschedule = (order: any) => {
+    // Tomorrow as default reschedule target
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    setRescheduleOrder(order);
+    setNewDateInput(tomorrow.toISOString().split('T')[0]);
+    setNewSlotInput(order.delivery_time_slot || '11:00 - 13:00');
+  };
+
+  const handleConfirmReschedule = () => {
+    if (!rescheduleOrder || !newDateInput) return;
+    rescheduleOrderDate(rescheduleOrder.id, newDateInput, newSlotInput);
+    setRescheduleOrder(null);
+  };
+
+  const handleCloseCashierAttempt = () => {
+    if (pendingUndeliveredOrders.length > 0) {
+      setShowForceCloseWarning(true);
+    } else {
+      closeAdminDayReconciliation();
+    }
+  };
 
   const handleSaveSI = (orderId: string) => {
     if (!siInput.trim()) return;
@@ -303,7 +346,7 @@ export const AdminCloseoutView: React.FC = () => {
                   <span className="text-3xl font-black mt-1 block">₹{grandTotalBusiness}</span>
                 </div>
                 <button
-                  onClick={closeAdminDayReconciliation}
+                  onClick={handleCloseCashierAttempt}
                   className="w-full py-2 bg-white text-emerald-950 hover:bg-emerald-50 font-bold rounded-lg text-xs mt-3 shadow-sm transition-colors"
                 >
                   Hand Over to Cashier & Reconcile Day
@@ -408,6 +451,151 @@ export const AdminCloseoutView: React.FC = () => {
                 })}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Force Close Warning & Pending Orders Modal */}
+      {showForceCloseWarning && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 max-w-lg w-full border border-black/[0.08] shadow-2xl space-y-4">
+            <div className="flex items-start gap-3 border-b border-black/[0.06] pb-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/10 text-amber-600 flex items-center justify-center flex-shrink-0">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+              <div className="flex-1">
+                <h3 className="text-sm font-bold text-[#1D1D1F]">
+                  Pending Orders Detected Before Day Close
+                </h3>
+                <p className="text-xs text-[#86868B] mt-0.5">
+                  There are <strong>{pendingUndeliveredOrders.length} orders</strong> scheduled for today or earlier that have not been marked as <strong>Delivered</strong> or <strong>Collected</strong>.
+                </p>
+              </div>
+              <button
+                onClick={() => setShowForceCloseWarning(false)}
+                className="w-7 h-7 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-stone-500 flex items-center justify-center text-xs"
+              >
+                ✕
+              </button>
+            </div>
+
+            {/* List of Pending Orders with Reschedule Buttons */}
+            <div className="max-h-60 overflow-y-auto space-y-2 pr-1 divide-y divide-black/[0.04]">
+              {pendingUndeliveredOrders.map(o => (
+                <div key={o.id} className="pt-2 flex items-center justify-between text-xs">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-[#1D1D1F]">{o.tally_so_number}</span>
+                      <span className="text-[10px] uppercase font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                        {o.status.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#424245] mt-0.5">
+                      {o.customer_name} • {o.order_type === 'home_delivery' ? `Home (${o.delivery_area})` : 'Outlet Pickup'} • Slot: {o.delivery_time_slot}
+                    </div>
+                  </div>
+
+                  <button
+                    onClick={() => {
+                      setShowForceCloseWarning(false);
+                      handleOpenReschedule(o);
+                    }}
+                    className="px-2.5 py-1.5 bg-blue-50 hover:bg-blue-100 text-blue-700 font-semibold rounded-xl text-[11px] border border-blue-200 transition-colors flex items-center gap-1"
+                  >
+                    <Calendar className="w-3 h-3" />
+                    <span>Reschedule</span>
+                  </button>
+                </div>
+              ))}
+            </div>
+
+            <div className="pt-3 border-t border-black/[0.06] flex items-center justify-between gap-2">
+              <button
+                onClick={() => setShowForceCloseWarning(false)}
+                className="px-3 py-2 bg-[#F5F5F7] hover:bg-[#E8E8ED] text-xs font-semibold text-[#1D1D1F] rounded-xl transition-colors"
+              >
+                Review & Keep Open
+              </button>
+
+              <button
+                onClick={() => {
+                  setShowForceCloseWarning(false);
+                  closeAdminDayReconciliation();
+                }}
+                className="px-3.5 py-2 bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors"
+              >
+                Close Day Anyway (Ignore Pending)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Reschedule Order Modal */}
+      {rescheduleOrder && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 z-50 animate-fade-in">
+          <div className="bg-white rounded-3xl p-6 max-w-sm w-full border border-black/[0.08] shadow-2xl space-y-4">
+            <div className="flex items-center justify-between border-b border-black/[0.06] pb-3">
+              <div>
+                <h3 className="text-sm font-bold text-[#1D1D1F] flex items-center gap-1.5">
+                  <Calendar className="w-4 h-4 text-blue-600" />
+                  <span>Reschedule Order</span>
+                </h3>
+                <p className="text-[11px] text-[#86868B] mt-0.5">
+                  Order: <strong className="font-mono text-[#1D1D1F]">{rescheduleOrder.tally_so_number}</strong> ({rescheduleOrder.customer_name})
+                </p>
+              </div>
+              <button
+                onClick={() => setRescheduleOrder(null)}
+                className="w-7 h-7 rounded-full bg-black/[0.05] hover:bg-black/[0.1] text-stone-500 flex items-center justify-center text-xs"
+              >
+                ✕
+              </button>
+            </div>
+
+            <div className="space-y-3">
+              <div>
+                <label className="text-xs font-semibold text-[#1D1D1F] block mb-1">
+                  New Delivery / Pickup Date
+                </label>
+                <input
+                  type="date"
+                  value={newDateInput}
+                  onChange={e => setNewDateInput(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#F5F5F7] border border-black/[0.08] rounded-xl text-xs font-semibold text-[#1D1D1F] outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-semibold text-[#1D1D1F] block mb-1">
+                  Time Slot
+                </label>
+                <input
+                  type="text"
+                  value={newSlotInput}
+                  onChange={e => setNewSlotInput(e.target.value)}
+                  placeholder="e.g. 11:00 - 13:00"
+                  className="w-full px-3 py-2 bg-[#F5F5F7] border border-black/[0.08] rounded-xl text-xs font-semibold text-[#1D1D1F] outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="pt-2 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setRescheduleOrder(null)}
+                className="flex-1 py-2 bg-[#F5F5F7] hover:bg-[#E8E8ED] text-xs font-semibold text-[#1D1D1F] rounded-xl transition-colors"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmReschedule}
+                className="flex-1 py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-xl shadow-xs transition-colors"
+              >
+                Save Reschedule
+              </button>
+            </div>
           </div>
         </div>
       )}

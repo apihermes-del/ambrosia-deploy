@@ -59,6 +59,22 @@ export const DeliveryCalendarPricingView: React.FC = () => {
          o.status !== 'cancelled'
   );
 
+  // Helper to compute distance for an order
+  const getOrderDistance = (order: typeof orders[0]): number => {
+    if (order.delivery_distance_km && order.delivery_distance_km > 0) {
+      return order.delivery_distance_km;
+    }
+    const areaLower = (order.delivery_area || '').toLowerCase().trim();
+    if (areaLower) {
+      const match = trivandrumLocations.find(l => 
+        l.name.toLowerCase().includes(areaLower) ||
+        areaLower.includes(l.name.toLowerCase().split('/')[0].trim())
+      );
+      if (match) return match.distanceKm;
+    }
+    return 4.5; // reasonable central Trivandrum fallback estimate
+  };
+
   // Filter suggestion list based on user typing
   const searchResults = trivandrumLocations.filter(loc => 
     loc.name.toLowerCase().includes(addressSearchInput.toLowerCase().trim())
@@ -206,6 +222,11 @@ export const DeliveryCalendarPricingView: React.FC = () => {
                 const isOverCapacity = slotOrders.length >= slotCapacity;
                 const isNearCapacity = slotOrders.length === slotCapacity - 1 && slotCapacity > 1;
 
+                // Calculate average distance of booked orders in this slot
+                const totalSlotKm = slotOrders.reduce((sum, o) => sum + getOrderDistance(o), 0);
+                const avgSlotKm = slotOrders.length > 0 ? (totalSlotKm / slotOrders.length).toFixed(1) : null;
+                const estimatedDriverTripMins = avgSlotKm ? estimateRoundTripMinutes(parseFloat(avgSlotKm)) : null;
+
                 return (
                   <div 
                     key={slot} 
@@ -215,6 +236,11 @@ export const DeliveryCalendarPricingView: React.FC = () => {
                       <div className="flex items-center gap-2">
                         <span className="w-2.5 h-2.5 rounded-full bg-current opacity-80" />
                         <span className="text-xs font-black tracking-wide">{slot}</span>
+                        {avgSlotKm && (
+                          <span className="text-[10px] font-bold bg-white/90 text-stone-800 px-2 py-0.5 rounded-full border border-black/[0.08] shadow-2xs">
+                            Avg: <strong>{avgSlotKm} km</strong> (~{estimatedDriverTripMins}m trip)
+                          </span>
+                        )}
                       </div>
 
                       <div className="flex items-center gap-2">

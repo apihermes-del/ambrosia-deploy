@@ -51,7 +51,8 @@ interface AppContextType {
   assignVehicleOrDriver: (orderId: string, assignmentType: AssignmentType, driverUserId?: string, thirdPartyRef?: string) => void;
   toggleDriverDuty: (driverUserId: string, date?: string) => void;
   markDelivered: (orderId: string, paymentCollected: number, paymentMode: PaymentMode) => void;
-  markCollected: (orderId: string) => void;
+  markCollected: (orderId: string, collectionTime?: string) => void;
+  rescheduleOrderDate: (orderId: string, newDate: string, newSlot?: string) => void;
   updateTallySINumber: (orderId: string, tallySINumber: string) => void;
   closeDriverDay: (driverUserId: string) => void;
   closeAdminDayReconciliation: () => void;
@@ -689,20 +690,45 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     addLog(orderId, 'Delivered to Customer', `Collected: ₹${paymentCollected} via ${paymentMode.toUpperCase()}`);
   };
 
-  const markCollected = (orderId: string) => {
+  const markCollected = (orderId: string, collectionTime?: string) => {
     setOrders(prev => prev.map(order => {
       if (order.id !== orderId) return order;
       const now = new Date().toISOString();
+      const effectiveDeliveredAt = collectionTime || order.delivered_at || now;
       return {
         ...order,
         status: 'collected',
-        delivered_at: order.delivered_at || now,
+        delivered_at: effectiveDeliveredAt,
         pending_amount: order.payment_status === 'credit' ? order.pending_amount : 0,
         payment_status: order.payment_status === 'credit' ? 'credit' : 'paid',
         updated_at: now,
       };
     }));
-    addLog(orderId, 'Outlet Order Collected', 'Customer handed over cake at outlet counter');
+    const timeDetail = collectionTime 
+      ? `Marked collected at ${new Date(collectionTime).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })}`
+      : 'Customer handed over cake at outlet counter';
+    addLog(orderId, 'Outlet Order Collected', timeDetail);
+  };
+
+  const rescheduleOrderDate = (orderId: string, newDate: string, newSlot?: string) => {
+    setOrders(prev => prev.map(order => {
+      if (order.id !== orderId) return order;
+      const now = new Date().toISOString();
+      const slot = newSlot || order.delivery_time_slot;
+      const [start] = slot.split('-').map(s => s.trim());
+      const [h, m] = (start || '12:00').split(':').map(Number);
+      const target = new Date(`${newDate}T00:00:00`);
+      target.setHours(isNaN(h) ? 12 : h, isNaN(m) ? 0 : m, 0, 0);
+
+      return {
+        ...order,
+        delivery_date: newDate,
+        delivery_time_slot: slot,
+        target_delivery_time: target.toISOString(),
+        updated_at: now,
+      };
+    }));
+    addLog(orderId, 'Order Rescheduled', `Rescheduled from Day Closeout to ${newDate} (${newSlot || 'Same Slot'})`);
   };
 
   const updateTallySINumber = (orderId: string, tallySINumber: string) => {
@@ -781,6 +807,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       toggleDriverDuty,
       markDelivered,
       markCollected,
+      rescheduleOrderDate,
       updateTallySINumber,
       closeDriverDay,
       closeAdminDayReconciliation,
