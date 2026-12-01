@@ -297,21 +297,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setKitchens(prev => prev.filter(k => k.id !== id));
     addLog('SYSTEM', 'Kitchen Removed', `ID: ${id}`);
   };
-  const [dailyRosters, setDailyRosters] = useState<Record<string, string[]>>({});
-
-  useEffect(() => {
-    const saved = localStorage.getItem('ambrosia_daily_rosters');
-    if (saved) {
-      try { 
-        setDailyRosters(JSON.parse(saved)); 
-        return;
-      } catch (e) { console.error(e); }
+  const [dailyRosters, setDailyRosters] = useState<Record<string, string[]>>(() => {
+    if (typeof window !== 'undefined') {
+      const saved = localStorage.getItem('ambrosia_daily_rosters');
+      if (saved) {
+        try { return JSON.parse(saved); } catch (e) { console.error(e); }
+      }
     }
-    const today = new Date().toISOString().split('T')[0];
-    setDailyRosters({
-      [today]: ['u5', 'u6'], // Default Deepu & Suresh on duty today
-    });
-  }, []);
+    return {};
+  });
 
   const [todayStr, setTodayStr] = useState<string>('');
 
@@ -319,13 +313,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setTodayStr(new Date().toISOString().split('T')[0]);
   }, []);
 
-  const onDutyDrivers = dailyRosters[todayStr] || ['u5', 'u6'];
-
-  useEffect(() => {
-    if (Object.keys(dailyRosters).length > 0) {
-      localStorage.setItem('ambrosia_daily_rosters', JSON.stringify(dailyRosters));
-    }
-  }, [dailyRosters]);
+  const onDutyDrivers = dailyRosters[todayStr] || [];
 
   useEffect(() => {
     localStorage.setItem('ambrosia_orders_v3', JSON.stringify(orders));
@@ -383,17 +371,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, [pickupLocations]);
 
   useEffect(() => {
-    if (Object.keys(dailyRosters).length > 0) {
-      localStorage.setItem('ambrosia_daily_rosters', JSON.stringify(dailyRosters));
-      if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
-        supabase.from('system_settings').upsert({
-          key: 'ambrosia_daily_rosters',
-          value: dailyRosters,
-          updated_at: new Date().toISOString()
-        }).then();
-      }
+    localStorage.setItem('ambrosia_daily_rosters', JSON.stringify(dailyRosters));
+    if (isInitialSyncDone.current && !isRemoteUpdateInProgress.current && isSupabaseConfigured && supabase) {
+      supabase.from('system_settings').upsert({
+        key: 'ambrosia_daily_rosters',
+        value: dailyRosters,
+        updated_at: new Date().toISOString()
+      }).then();
     }
   }, [dailyRosters]);
+
+  // Ensure currentUser remains valid if removed or deactivated by Super Admin
+  useEffect(() => {
+    if (!isInitialSyncDone.current || !currentUser) return;
+    const stillValid = users.find(u => u.id === currentUser.id && u.is_active);
+    if (!stillValid) {
+      setCurrentUser(null);
+    }
+  }, [users, currentUser]);
 
   // Initial load from Supabase & Realtime subscription
   useEffect(() => {

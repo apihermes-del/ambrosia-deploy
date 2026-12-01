@@ -45,11 +45,13 @@ export const AdminCloseoutView: React.FC = () => {
   
   // If user is a driver or delivery_lead, default or constrain selection
   const isIndividualRiderView = currentUser?.role === 'delivery';
-  const initialDriverId = isIndividualRiderView ? currentUser.id : (currentUser?.role === 'delivery_lead' ? currentUser.id : 'u5');
+  const initialDriverId = isIndividualRiderView ? currentUser.id : (currentUser?.role === 'delivery_lead' ? currentUser.id : (deliveryBoys[0]?.id || ''));
   const [selectedDriverId, setSelectedDriverId] = useState<string>(initialDriverId);
 
   // If a driver logs in, strictly force them to only inspect their own account
-  const effectiveDriverId = isIndividualRiderView ? (currentUser?.id || selectedDriverId) : selectedDriverId;
+  const effectiveDriverId = isIndividualRiderView
+    ? (currentUser?.id || '')
+    : (deliveryBoys.some(d => d.id === selectedDriverId) ? selectedDriverId : (deliveryBoys[0]?.id || ''));
   const selectedDriver = deliveryBoys.find(d => d.id === effectiveDriverId) || deliveryBoys[0];
 
   // Orders delivered by selected driver
@@ -215,11 +217,15 @@ export const AdminCloseoutView: React.FC = () => {
                     onChange={e => setSelectedDriverId(e.target.value)}
                     className="px-3 py-1.5 text-xs font-bold rounded-lg border border-gray-300 bg-white"
                   >
-                    {deliveryBoys.map(d => (
-                      <option key={d.id} value={d.id}>
-                        {d.full_name} {d.role === 'delivery_lead' ? '(Lead & Rider)' : ''}
-                      </option>
-                    ))}
+                    {deliveryBoys.length === 0 ? (
+                      <option value="">-- No Drivers Registered --</option>
+                    ) : (
+                      deliveryBoys.map(d => (
+                        <option key={d.id} value={d.id}>
+                          {d.full_name} {d.role === 'delivery_lead' ? '(Lead & Rider)' : ''}
+                        </option>
+                      ))
+                    )}
                   </select>
                 </div>
               ) : (
@@ -234,7 +240,7 @@ export const AdminCloseoutView: React.FC = () => {
               <div className="p-4 rounded-xl bg-amber-50/70 border border-amber-200">
                 <span className="text-xs text-amber-900 font-semibold block">Cash in Hand</span>
                 <span className="text-2xl font-black text-amber-950 mt-1 block">₹{driverCash}</span>
-                <span className="text-[10px] text-gray-500">Collect physical cash from {selectedDriver.full_name}</span>
+                <span className="text-[10px] text-gray-500">Collect physical cash from {selectedDriver?.full_name || 'Rider'}</span>
               </div>
 
               <div className="p-4 rounded-xl bg-blue-50/70 border border-blue-200">

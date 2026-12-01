@@ -26,20 +26,23 @@ export const DeliveryDriverView: React.FC = () => {
   } = useApp();
 
   const isDeliveryRole = currentUser?.role === 'delivery';
-  const [activeDriverId, setActiveDriverId] = useState<string>(isDeliveryRole ? currentUser?.id || 'u5' : 'u5');
+  const deliveryBoys = users.filter(u => u.role === 'delivery' || u.role === 'delivery_lead');
+  const [activeDriverId, setActiveDriverId] = useState<string>(isDeliveryRole ? currentUser?.id || '' : '');
+
+  const effectiveDriverId = isDeliveryRole
+    ? (currentUser?.id || '')
+    : (deliveryBoys.some(d => d.id === activeDriverId) ? activeDriverId : (deliveryBoys[0]?.id || ''));
   
   // Delivery Completion Modal State
   const [deliveredModalOrder, setDeliveredModalOrder] = useState<Order | null>(null);
   const [collectedAmount, setCollectedAmount] = useState<number>(0);
   const [paymentMode, setPaymentMode] = useState<PaymentMode>('upi_qr');
 
-  const deliveryBoys = users.filter(u => u.role === 'delivery');
-
   // Orders assigned to selected driver
   const myAssignedOrders = orders.filter(
     o => o.order_type === 'home_delivery' && 
          o.assignment_type === 'driver' &&
-         o.assigned_delivery_user_id === activeDriverId
+         o.assigned_delivery_user_id === effectiveDriverId
   );
 
   const handleStartDelivery = (order: Order) => {
@@ -82,13 +85,19 @@ export const DeliveryDriverView: React.FC = () => {
         <div className="flex items-center gap-2">
           <span className="text-xs text-gray-500 font-semibold">Active Driver:</span>
           <select
-            value={activeDriverId}
+            value={effectiveDriverId}
             onChange={e => setActiveDriverId(e.target.value)}
             className="text-xs font-bold py-1 px-2.5 rounded-lg border border-gray-300 bg-white"
           >
-            {deliveryBoys.map(d => (
-              <option key={d.id} value={d.id}>{d.full_name}</option>
-            ))}
+            {deliveryBoys.length === 0 ? (
+              <option value="">-- No Drivers Registered --</option>
+            ) : (
+              deliveryBoys.map(d => (
+                <option key={d.id} value={d.id}>
+                  {d.full_name} {d.role === 'delivery_lead' ? '(Lead & Rider)' : ''}
+                </option>
+              ))
+            )}
           </select>
         </div>
       </div>
